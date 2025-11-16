@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  strix-monitor-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: strix-monitor-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./strix_monitor.db:/app/strix_monitor.db
+      - ./logs:/app/logs
+    restart: unless-stopped
+    networks:
+      - strix-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  strix-monitor-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: strix-monitor-frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - strix-monitor-backend
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    restart: unless-stopped
+    networks:
+      - strix-network
+
+networks:
+  strix-network:
+    driver: bridge

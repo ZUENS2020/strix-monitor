@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  # Strix Monitor 后端
+  strix-monitor-backend:
+    build:
+      context: ./strix-monitor
+      dockerfile: Dockerfile.backend
+    container_name: strix-monitor-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LOG_LEVEL=INFO
+      - STRIX_API_URL=http://strix-monitor-backend:8000
+    volumes:
+      - ./strix-monitor/strix_monitor.db:/app/strix_monitor.db
+      - ./strix-monitor/logs:/app/logs
+    restart: unless-stopped
+    networks:
+      - strix-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    depends_on:
+      - strix-main
+
+  # Strix Monitor 前端
+  strix-monitor-frontend:
+    build:
+      context: ./strix-monitor
+      dockerfile: Dockerfile.frontend
+    container_name: strix-monitor-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    restart: unless-stopped
+    networks:
+      - strix-network
+    depends_on:
+      - strix-monitor-backend
+
+  # Strix 主程序（可选 - 如需独立容器）
+  strix-main:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: strix-main
+    environment:
+      - STRIX_LLM=${STRIX_LLM:-openai/gpt-4}
+      - LLM_API_KEY=${LLM_API_KEY}
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./agent_runs:/app/agent_runs
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    networks:
+      - strix-network
+    profiles:
+      - strix-main
+
+  # Nginx 反向代理（生产环境推荐）
+  nginx:
+    image: nginx:alpine
+    container_name: strix-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    restart: unless-stopped
+    networks:
+      - strix-network
+    depends_on:
+      - strix-monitor-backend
+      - strix-monitor-frontend
+    profiles:
+      - production
+
+networks:
+  strix-network:
+    driver: bridge
+
+volumes:
+  strix-data:
+    driver: local
